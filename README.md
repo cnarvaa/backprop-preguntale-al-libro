@@ -19,9 +19,10 @@ Comparamos tres (o cuatro) estrategias sobre las mismas preguntas de prueba y en
 ```
 notebooks/
   01_datos.ipynb            Persona 1 · EPUB → fragmentos → pares pregunta/respuesta
-  02_entrenar.ipynb         Persona 2 · LoRA (Unsloth) brazo D (+ C opcional)
-  03_evaluar_y_demo.ipynb   Persona 3 · métricas A/B/D + demo Gradio
-resultados/                 curvas.png, tabla.png, metricas.json (sí se suben)
+  02_entrenar.ipynb         Persona 2 · LoRA (Unsloth) brazo D + socio de ideas
+  02c_memorizar.ipynb       Persona 1 · brazo C (opcional): LoRA pregunta → respuesta sin pasajes
+  03_evaluar_y_demo.ipynb   Persona 3 · métricas A/B/C/D + demo Gradio
+resultados/                 curvas.png, curvas_C.png, tabla.png, metricas.json (sí se suben)
 ```
 
 Los libros, los fragmentos, los pares y los checkpoints viven en Google Drive (`MyDrive/backprop/`), **no en el repo**.
@@ -37,12 +38,67 @@ Los libros, los fragmentos, los pares y los checkpoints viven en Google Drive (`
 
 ## Reproducir
 
-> Se completa al final (issue de README).
+Todo corre en **Google Colab con GPU T4 gratuita**. No hace falta ninguna clave de API.
 
-1. Copiar los EPUB a `MyDrive/backprop/libros/`.
-2. `notebooks/01_datos.ipynb` → genera `datos/fragmentos.jsonl` y `datos/pares.jsonl`.
-3. `notebooks/02_entrenar.ipynb` (Colab T4) → `modelos/brazo_D/`.
-4. `notebooks/03_evaluar_y_demo.ipynb` → `resultados/` y demo.
+### Qué necesitas
+- Una cuenta de Google con unos 2 GB libres en Drive.
+- **Tus propios EPUB** de los libros. No se distribuyen aquí porque tienen derechos de autor. Usamos 12 libros técnicos recientes de O'Reilly en inglés; cualquier conjunto de EPUB sirve, aunque las cifras cambiarán.
+- En cada notebook: *Entorno de ejecución → Cambiar tipo de entorno → **T4 GPU***.
+
+### 0 · Preparar Drive
+Crea en *Mi unidad* esta carpeta y copia ahí los EPUB, sueltos o en un `.zip`:
+```
+MyDrive/backprop/libros/
+```
+Todos los notebooks montan Drive y leen y escriben en `MyDrive/backprop/`.
+
+### 1 · Datos: `notebooks/01_datos.ipynb` (~20 min)
+Dale **Run all**.
+1. Extrae el texto de los EPUB, sin índices, copyright ni agradecimientos, y lo corta en fragmentos de unas 250 palabras.
+2. Lo divide **por capítulo**: los 2 últimos capítulos de cada libro son `test`, el anterior es `val` y el resto es `train`.
+3. Con **Qwen3-4B-Instruct-2507** en 4 bits genera pares pregunta → respuesta, solo de `train` y `val`.
+4. Filtra los pares cuya respuesta no se apoya en el fragmento.
+
+Guarda de forma incremental: si Colab se cae, vuelve a darle Run all y sigue donde iba.
+
+- Sale: `datos/fragmentos.jsonl`, `datos/pares.jsonl` y `datos/capitulos_test.txt`.
+- Con `MAX_FRAGMENTOS = 600` nos dio 3 947 fragmentos y **1 292 pares** (1 169 train · 123 val), con un ~18 % descartado por el filtro.
+
+### 2 · Preguntas de prueba (a mano, ~40 min)
+Escribe `datos/prueba_manual.jsonl` con unas 50 preguntas **en inglés**, sacadas de los capítulos listados en `capitulos_test.txt`:
+- unas 40 que el libro sí responde;
+- unas 10 del mismo tema que el libro **no** responde (`"responde_el_libro": false`).
+
+Formato en [`PLAN_EQUIPO.md`](PLAN_EQUIPO.md).
+
+### 3 · Entrenar el brazo D: `notebooks/02_entrenar.ipynb` (~35–45 min)
+Entrena LoRA r=16 sobre `unsloth/Qwen3-1.7B-unsloth-bnb-4bit` con Unsloth + TRL `SFTTrainer`. Cada ejemplo trae el pasaje correcto, un distractor de otro capítulo y una respuesta citada `"According to the text, … [k]"`. En el 20 % de los casos solo hay distractores y la respuesta es `"The text doesn't say."`. Se guarda el mejor checkpoint según la pérdida de validación.
+- La **sección 3** extrae los scripts `p2_0*.py` a `MyDrive/backprop/codigo_p2/`. Hay que correrla.
+- La **sección 4** descarga `pares.jsonl` con la API de Drive (`DATOS_ID`) y apunta a nuestra carpeta: **sáltala**. Si `pares.jsonl` está en `MyDrive/backprop/datos/`, los scripts lo leen de ahí.
+- Por defecto son 2 épocas (unos 292 pasos, lote efectivo 8, lr 2e-4).
+- `MINUTOS_DISPONIBLES` y `EPOCAS` (en `p2_02_preparar.py`) controlan la duración.
+- Las secciones 8 y 9 hacen una prueba rápida B vs D y la demo del «socio de ideas». La sección 10 sube el adaptador a Hugging Face.
+- Sale: `modelos/brazo_D/` (adaptador + `entrenamiento.json`), `resultados/curvas.png`, `resultados/prueba_rapida_BvsD.json` y logs de Kelvin en `runs/`.
+
+### 4 · (Opcional) Brazo C: `notebooks/02c_memorizar.ipynb` (~15 min)
+Dale **Run all**. Entrena el mismo LoRA, pero con pregunta → respuesta **sin pasajes** (memorizar), durante 3 épocas. Mide la pérdida y el F1 en pares vistos contra no vistos.
+- Sale: `modelos/brazo_C/`, `resultados/curvas_C.png` y `resultados/memorizacion_C.json`.
+
+### 5 · Evaluar y demo: `notebooks/03_evaluar_y_demo.ipynb` (~20 min)
+1. Construye BM25 sobre **todos** los fragmentos.
+2. Genera respuestas greedy de cada brazo a las preguntas de `prueba_manual.jsonl`:
+   - **A:** Qwen solo.
+   - **B:** Qwen + top-2 BM25.
+   - **C:** si existe `modelos/brazo_C/`.
+   - **D:** adaptador + top-2 BM25.
+3. Calcula F1 de tokens, abstención, tasa de alucinación, Recall@2 del buscador y segundos por respuesta.
+
+A y B se pueden correr antes de que exista D. Cuando D esté listo, vuelve a correr desde la sección 4.
+
+- Sale: `resultados/predicciones_<brazo>.jsonl`, `resultados/metricas.json`, `resultados/tabla.png` y la demo Gradio (enlace `share=True`).
+
+### Qué se sube al repo
+Solo código, `resultados/metricas.json`, `tabla.png`, `curvas*.png` y el enlace a los pesos (adaptador LoRA). **Nunca** los EPUB, los fragmentos, los pares ni las predicciones, porque contienen texto de los libros.
 
 ## Resultados
 
