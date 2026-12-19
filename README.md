@@ -128,6 +128,12 @@ Solo código, `resultados/metricas.json`, `tabla.png`, `curvas*.png` y el enlace
 - **Recall@2 = 1.00 es optimista.** Las preguntas se escribieron con los términos clave del fragmento, así que BM25 lo encuentra siempre. Con preguntas de usuarios reales el buscador fallará más, y B y D bajarán.
 - El F1 de tokens castiga paráfrasis correctas: es una métrica estricta.
 
-### Curvas y pesos
-- Curvas de pérdida y validación: brazo D en `resultados/curvas.png`, brazo C en `resultados/curvas_C.png`. Se generan en Drive y falta subirlas.
-- Pesos (adaptador LoRA del brazo D): *pendiente de subir a Hugging Face* ([issue #9](https://github.com/cnarvaa/backprop-preguntale-al-libro/issues/9)).
+### Curvas de pérdida y validación
+
+| Brazo D (lee y cita) | Brazo C (memoriza) |
+|---|---|
+| ![curvas D](resultados/curvas.png) | ![curvas C](resultados/curvas_C.png) |
+| 292 pasos (2 épocas, 1 163 ejemplos). La pérdida de validación baja de 5.15 a ~0.46 y se queda ahí: aprendió el formato y la tarea sin sobreajustar. Se guardó el mejor checkpoint por `eval_loss`. | 3 épocas. La pérdida en pares **vistos** sigue bajando (6.19 → 1.41), pero en pares **no vistos** se estanca y luego **sube** (mínimo ~2.2 → 2.34): memoriza sin generalizar. |
+
+### Pesos
+Adaptador LoRA del brazo D en Hugging Face: *enlace pendiente* ([issue #9](https://github.com/cnarvaa/backprop-preguntale-al-libro/issues/9)).
