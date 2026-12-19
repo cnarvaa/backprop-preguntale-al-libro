@@ -1,7 +1,15 @@
 #!/usr/bin/env python3
-"""Extrae fragmentos locales de EPUB sin crear pares ni copiar texto protegido al repo remoto."""
+"""Extrae fragmentos locales de EPUB sin crear pares ni copiar texto protegido al repo remoto.
+
+Uso:
+    python herramientas_extraer_fragmentos.py <carpeta_libros> [--salida <carpeta>]
+
+<carpeta_libros> se recorre con subcarpetas (EPUB sueltos o dentro de .zip).
+Por defecto escribe en datos/ junto a este script (ignorada por git).
+"""
 
 from pathlib import PurePosixPath
+import argparse
 import json
 import posixpath
 import re
@@ -17,7 +25,7 @@ except ImportError:
     raise SystemExit("Instala BeautifulSoup: pip install beautifulsoup4")
 
 
-FUENTE = Path(r"C:\Users\LENOVO\Downloads\libros")
+FUENTE = None          # carpeta de los libros: se fija en main() desde la línea de comandos
 DESTINO_DATOS = Path(__file__).resolve().parent / "datos"
 OBVIOS = ("cover", "portada", "contents", "toc", "index", "indice", "credit", "copyright", "dedication", "dedicatoria", "frontmatter", "front matter", "title page", "halftitle", "acknowledg", "preface", "prologue", "prólogo")
 
@@ -38,21 +46,29 @@ def localizar_epubs():
     encontrados = []
     if not FUENTE.exists():
         return encontrados
-    for p in sorted(FUENTE.rglob("*"), key=lambda x: str(x).lower()):
-        if p.suffix.lower() == ".epub":
+    archivos = sorted(FUENTE.rglob("*"), key=lambda x: str(x).lower())
+    # Un libro = un nombre de archivo. Los EPUB sueltos tienen prioridad; de los .zip solo se
+    # extraen los que falten (si no, un .zip con los mismos libros los duplica).
+    vistos = set()
+    for p in archivos:
+        if p.suffix.lower() == ".epub" and p.name.lower() not in vistos:
+            vistos.add(p.name.lower())
             encontrados.append(p)
-        elif p.suffix.lower() == ".zip":
-            try:
-                with zipfile.ZipFile(p) as z:
-                    for n in z.namelist():
-                        if n.lower().endswith(".epub"):
-                            extra = Path(tempfile.mkdtemp(prefix="epub_zip_"))
-                            z.extract(n, extra)
-                            encontrados.append(extra / n)
-            except zipfile.BadZipFile:
-                pass
-    # Eliminar rutas repetidas y carpetas/directorios vacíos
-    return list(dict.fromkeys(encontrados))
+    for p in archivos:
+        if p.suffix.lower() != ".zip":
+            continue
+        try:
+            with zipfile.ZipFile(p) as z:
+                for n in z.namelist():
+                    nombre = PurePosixPath(n).name.lower()
+                    if nombre.endswith(".epub") and nombre not in vistos:
+                        vistos.add(nombre)
+                        extra = Path(tempfile.mkdtemp(prefix="epub_zip_"))
+                        z.extract(n, extra)
+                        encontrados.append(extra / n)
+        except zipfile.BadZipFile:
+            print(f"OMITIDO {p}: no es un .zip válido", file=sys.stderr)
+    return encontrados
 
 
 def ruta_normal(base, href):
@@ -164,6 +180,16 @@ def dividir_por_parrafos(titulo, capitulo, texto, numid):
 
 
 def main():
+    global FUENTE, DESTINO_DATOS
+    parser = argparse.ArgumentParser(description="Extrae fragmentos.jsonl de los EPUB locales (sin generar pares).")
+    parser.add_argument("libros", type=Path, help="carpeta con los EPUB (se buscan también en subcarpetas y .zip)")
+    parser.add_argument("--salida", type=Path, default=DESTINO_DATOS,
+                        help=f"carpeta donde escribir fragmentos.jsonl y capitulos_test.txt (por defecto: {DESTINO_DATOS})")
+    args = parser.parse_args()
+    if not args.libros.is_dir():
+        parser.error(f"no existe la carpeta de libros: {args.libros}")
+    FUENTE, DESTINO_DATOS = args.libros, args.salida
+
     DESTINO_DATOS.mkdir(parents=True, exist_ok=True)
     epubs = localizar_epubs()
     all_records = []
