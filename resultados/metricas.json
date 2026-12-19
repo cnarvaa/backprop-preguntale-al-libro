@@ -1,0 +1,56 @@
+{
+  "modelo": "unsloth/Qwen3-1.7B-unsloth-bnb-4bit",
+  "n_pasajes": 2,
+  "max_new_tokens": 120,
+  "fecha": "2026-12-19 20:40",
+  "brazos": {
+    "A": {
+      "f1": 0.008,
+      "abstencion_precision": 0.159,
+      "abstencion_cobertura": 0.7,
+      "alucinacion": 0.3,
+      "abstencion_indebida": 0.925,
+      "recall_2_buscador": null,
+      "seg_por_respuesta": 0.184,
+      "n_preguntas": 50,
+      "n_responde": 40,
+      "n_no_responde": 10
+    },
+    "B": {
+      "f1": 0.382,
+      "abstencion_precision": 0.833,
+      "abstencion_cobertura": 1.0,
+      "alucinacion": 0.0,
+      "abstencion_indebida": 0.05,
+      "recall_2_buscador": 1.0,
+      "seg_por_respuesta": 0.492,
+      "n_preguntas": 50,
+      "n_responde": 40,
+      "n_no_responde": 10
+    },
+    "D": {
+      "f1": 0.506,
+      "abstencion_precision": 1.0,
+      "abstencion_cobertura": 1.0,
+      "alucinacion": 0.0,
+      "abstencion_indebida": 0.0,
+      "recall_2_buscador": 1.0,
+      "seg_por_respuesta": 0.35,
+      "n_preguntas": 50,
+      "n_responde": 40,
+      "n_no_responde": 10
+    },
+    "C": {
+      "f1": 0.22,
+      "abstencion_precision": null,
+      "abstencion_cobertura": 0.0,
+      "alucinacion": 1.0,
+      "abstencion_indebida": 0.0,
+      "recall_2_buscador": null,
+      "seg_por_respuesta": 0.169,
+      "n_preguntas": 50,
+      "n_responde": 40,
+      "n_no_responde": 10
+    }
+  }
+}

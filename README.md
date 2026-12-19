@@ -64,12 +64,14 @@ Guarda de forma incremental: si Colab se cae, vuelve a darle Run all y sigue don
 - Sale: `datos/fragmentos.jsonl`, `datos/pares.jsonl` y `datos/capitulos_test.txt`.
 - Con `MAX_FRAGMENTOS = 600` nos dio 3 947 fragmentos y **1 292 pares** (1 169 train · 123 val), con un ~18 % descartado por el filtro.
 
-### 2 · Preguntas de prueba (a mano, ~40 min)
+### 2 · Preguntas de prueba (~40 min a mano)
 Escribe `datos/prueba_manual.jsonl` con unas 50 preguntas **en inglés**, sacadas de los capítulos listados en `capitulos_test.txt`:
 - unas 40 que el libro sí responde;
 - unas 10 del mismo tema que el libro **no** responde (`"responde_el_libro": false`).
 
 Formato en [`PLAN_EQUIPO.md`](PLAN_EQUIPO.md).
+
+> En nuestra corrida, el PC de Persona 3 falló y las 50 preguntas las escribió un asistente (Claude) leyendo fragmentos de los capítulos `test`. Cada pregunta con respuesta apunta a su `fragmento_id`. Para las 10 sin respuesta se verificó que sus términos clave no aparecen en ningún fragmento. Al ser un modelo distinto del Qwen3-4B que generó los pares de entrenamiento, el examen no premia el "estilo" de los datos de D.
 
 ### 3 · Entrenar el brazo D: `notebooks/02_entrenar.ipynb` (~35–45 min)
 Entrena LoRA r=16 sobre `unsloth/Qwen3-1.7B-unsloth-bnb-4bit` con Unsloth + TRL `SFTTrainer`. Cada ejemplo trae el pasaje correcto, un distractor de otro capítulo y una respuesta citada `"According to the text, … [k]"`. En el 20 % de los casos solo hay distractores y la respuesta es `"The text doesn't say."`. Se guarda el mejor checkpoint según la pérdida de validación.
@@ -102,4 +104,30 @@ Solo código, `resultados/metricas.json`, `tabla.png`, `curvas*.png` y el enlace
 
 ## Resultados
 
-> Se completa al final: tabla A/B/D, curvas de pérdida/validación y enlace a los pesos.
+**50 preguntas de prueba** de los capítulos `test` (nunca vistos al entrenar): 40 que el libro responde y 10 que no. Mismo modelo base (Qwen3-1.7B en 4 bits), generación greedy, BM25 top-2. Datos en [`resultados/metricas.json`](resultados/metricas.json).
+
+![Resultados A/B/C/D](resultados/tabla.png)
+
+| Brazo | F1 ↑ | Abstención: precisión ↑ | Abstención: cobertura ↑ | Alucinación ↓ | Abstención indebida ↓ | Recall@2 | s/resp. |
+|---|---|---|---|---|---|---|---|
+| A · Qwen solo | 0.01 | 0.16 | 0.70 | 0.30 | 0.93 | — | 0.18 |
+| B · RAG (BM25, sin entrenar) | 0.38 | 0.83 | **1.00** | **0.00** | 0.05 | 1.00 | 0.49 |
+| C · LoRA que memoriza (sin pasajes) | 0.22 | — | 0.00 | 1.00 | **0.00** | — | 0.17 |
+| **D · LoRA que lee y cita (RAFT)** | **0.51** | **1.00** | **1.00** | **0.00** | **0.00** | 1.00 | 0.35 |
+
+- **Alucinación:** en las 10 preguntas que el libro no responde, cuántas veces respondió algo en vez de decir "The text doesn't say."
+- **Abstención indebida:** en las 40 que sí tienen respuesta, cuántas veces dijo "The text doesn't say."
+
+### Qué aprendimos
+- **D es el mejor en todo.** Supera a B en F1 (0.51 frente a 0.38, +33 %) con los mismos pasajes, se abstiene exactamente cuando debe, no alucina y responde más rápido que B porque sus respuestas son más cortas. Entrenar a *leer* sí aporta sobre RAG sin entrenar.
+- **Memorizar (C) no sirve para conocimiento nuevo.** Responde siempre, incluso a las 10 preguntas sin respuesta (alucinación 1.00), y su F1 es bajo en capítulos no vistos. En su propio notebook: F1 0.46 en pares vistos frente a 0.33 en no vistos, con pérdida 1.41 frente a 2.34 ([issue #5](https://github.com/cnarvaa/backprop-preguntale-al-libro/issues/5)).
+- **Qwen solo (A) casi siempre dice "no lo sé"** (93 % de abstención indebida), y cuando responde a lo que no está en el libro, inventa (30 %).
+
+### Limitaciones (honestas)
+- Son **solo 50 preguntas** (10 negativas): las diferencias pequeñas no son significativas.
+- **Recall@2 = 1.00 es optimista.** Las preguntas se escribieron con los términos clave del fragmento, así que BM25 lo encuentra siempre. Con preguntas de usuarios reales el buscador fallará más, y B y D bajarán.
+- El F1 de tokens castiga paráfrasis correctas: es una métrica estricta.
+
+### Curvas y pesos
+- Curvas de pérdida y validación: brazo D en `resultados/curvas.png`, brazo C en `resultados/curvas_C.png`. Se generan en Drive y falta subirlas.
+- Pesos (adaptador LoRA del brazo D): *pendiente de subir a Hugging Face* ([issue #9](https://github.com/cnarvaa/backprop-preguntale-al-libro/issues/9)).
