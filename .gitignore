@@ -1,0 +1,24 @@
+# Libros y datos derivados: NUNCA al repo (derechos de autor)
+libros/
+*.epub
+*.pdf
+*.mobi
+datos/
+*.jsonl
+
+# Modelos, checkpoints y logs
+modelos/
+runs/
+salida*/
+checkpoints/
+*.safetensors
+*.bin
+*.pt
+*.gguf
+
+# Entorno
+.ipynb_checkpoints/
+__pycache__/
+.venv/
+.env
+.DS_Store
