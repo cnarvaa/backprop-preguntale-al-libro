@@ -2,6 +2,8 @@
 
 **Pregunta del proyecto:** ¿cuál es la mejor forma de darle a un LLM pequeño el conocimiento de libros recientes que no conoce?
 
+**Reparto:** Persona 1 · Datos = @cnarvaa (tiene los libros) · Persona 2 · Entrenamiento = _por definir_ · Persona 3 · Evaluación y demo = _por definir_
+
 | Brazo | Qué es | ¿Entrena? |
 |---|---|---|
 | A | Qwen solo, sin libros | No |
