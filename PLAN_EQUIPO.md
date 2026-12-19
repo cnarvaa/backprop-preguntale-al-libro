@@ -2,7 +2,9 @@
 
 **Pregunta del proyecto:** ¿cuál es la mejor forma de darle a un LLM pequeño el conocimiento de libros recientes que no conoce?
 
-**Reparto:** Persona 1 · Datos = @cnarvaa (tiene los libros) · Persona 2 · Entrenamiento = _por definir_ · Persona 3 · Evaluación y demo = _por definir_
+**Reparto:** Persona 1 · Datos = @cnarvaa (tiene los libros) · Persona 2 · Entrenamiento = @LuxWise · Persona 3 · Evaluación y demo = @contjdiaz
+
+**Libros:** 12 EPUB de O'Reilly en inglés (LLMs, agentes, LangChain, LLMOps, seguridad, estrategia). **Todo el texto de datos va en inglés.** Persona 1 ya tiene su notebook listo: [`notebooks/01_datos.ipynb`](https://colab.research.google.com/github/cnarvaa/backprop-preguntale-al-libro/blob/main/notebooks/01_datos.ipynb). Los capítulos de prueba salen en `datos/capitulos_test.txt`.
 
 | Brazo | Qué es | ¿Entrena? |
 |---|---|---|
@@ -48,7 +50,7 @@ backprop/
 ```json
 {"pregunta": "¿...?", "respuesta": "...", "libro": "Título", "capitulo": 12, "responde_el_libro": true}
 ```
-- ~40 con `responde_el_libro: true` y ~10 con `false` (preguntas del tema que los libros NO responden).
+- ~40 con `responde_el_libro: true` y ~10 con `false` (preguntas del tema que los libros NO responden). **En inglés.**
 
 `predicciones_<brazo>.jsonl`
 ```json
@@ -62,26 +64,27 @@ MODELO = "unsloth/Qwen3-1.7B-unsloth-bnb-4bit"   # instruct, 4 bits. Si no carga
 MAX_LONGITUD = 1024
 N_PASAJES = 2
 P_NEGATIVOS = 0.2
-NO_SABE = "El texto no lo dice."
+IDIOMA = "en"                       # los libros son de O'Reilly, en inglés: pares, preguntas y respuestas en inglés
+NO_SABE = "The text doesn't say."
 
-SYSTEM_RAG = ("Responde la pregunta usando solo los pasajes. Cita el pasaje que usaste con [n]. "
-              f"Si los pasajes no contienen la respuesta, responde exactamente: {NO_SABE}")
-SYSTEM_SOLO = f"Responde la pregunta en 1 o 2 frases. Si no lo sabes, responde exactamente: {NO_SABE}"
+SYSTEM_RAG = ("Answer the question using only the passages. Cite the passage you used with [n]. "
+              f"If the passages do not contain the answer, reply exactly: {NO_SABE}")
+SYSTEM_SOLO = f"Answer the question in 1 or 2 sentences. If you don't know, reply exactly: {NO_SABE}"
 
 def armar_mensajes(pregunta, pasajes=None):
     """pasajes: lista de textos (o None para el brazo A). Devuelve la lista de mensajes del chat."""
     if pasajes is None:
         return [{"role": "system", "content": SYSTEM_SOLO},
-                {"role": "user", "content": f"Pregunta: {pregunta}"}]
+                {"role": "user", "content": f"Question: {pregunta}"}]
     bloque = "\n\n".join(f"[{i + 1}] {p}" for i, p in enumerate(pasajes))
     return [{"role": "system", "content": SYSTEM_RAG},
-            {"role": "user", "content": f"Pasajes:\n{bloque}\n\nPregunta: {pregunta}"}]
+            {"role": "user", "content": f"Passages:\n{bloque}\n\nQuestion: {pregunta}"}]
 
 def armar_prompt(tok, pregunta, pasajes=None):
     return tok.apply_chat_template(armar_mensajes(pregunta, pasajes), tokenize=False,
                                    add_generation_prompt=True, enable_thinking=False)
 ```
-Respuesta objetivo del brazo D: `"Según el texto, ... [2]"` + `tok.eos_token`, o exactamente `NO_SABE` + `tok.eos_token`.
+Respuesta objetivo del brazo D: `"According to the text, ... [2]"` + `tok.eos_token`, o exactamente `NO_SABE` + `tok.eos_token`.
 
 ### Reglas
 1. **A la hora 1:15 debe existir una corrida completa**, aunque sea chica.
@@ -109,7 +112,7 @@ Cada persona pega su bloque **junto con la sección 1 (contrato)**.
 
 > Partiendo del notebook 04 de Unsloth (https://github.com/Robert-Gomez-AI/hackaton-notebooks/blob/main/04_finetuning_unsloth.ipynb), escribe `02_entrenar.ipynb` en español para Colab T4 que:
 > 1. Cargue `MODELO` del contrato con `FastLanguageModel` (4 bits) y añada LoRA r=16 como en el 04.
-> 2. Lea `pares.jsonl` y `fragmentos.jsonl` y construya ejemplos prompt/completion con `armar_prompt` del contrato: con probabilidad `1 − P_NEGATIVOS`, los pasajes son el correcto + 1 distractor de **otro capítulo** en orden aleatorio, y la respuesta es `"Según el texto, <respuesta> [k]"`. Con probabilidad `P_NEGATIVOS`, los dos son distractores y la respuesta es `NO_SABE`. Completion + `tok.eos_token`. Descartar ejemplos de más de `MAX_LONGITUD` tokens.
+> 2. Lea `pares.jsonl` y `fragmentos.jsonl` y construya ejemplos prompt/completion con `armar_prompt` del contrato: con probabilidad `1 − P_NEGATIVOS`, los pasajes son el correcto + 1 distractor de **otro capítulo** en orden aleatorio, y la respuesta es `"According to the text, <respuesta> [k]"`. Con probabilidad `P_NEGATIVOS`, los dos son distractores y la respuesta es `NO_SABE`. Completion + `tok.eos_token`. Descartar ejemplos de más de `MAX_LONGITUD` tokens.
 > 3. Entrene con `SFTTrainer` + `KelvinCallback` como en el 04, con `eval_strategy="steps"`, `eval_steps=25`, `save_strategy="steps"`, `save_steps=25`, `load_best_model_at_end=True`, `metric_for_best_model="eval_loss"`, `save_total_limit=2`, `output_dir` en Drive. `max_steps` configurable; antes, medir el tiempo de 10 pasos e imprimir el estimado total.
 > 4. Mida `trainer.evaluate()` ANTES de entrenar (línea base) y después.
 > 5. Guarde el adaptador en `modelos/brazo_D/` y las curvas de pérdida de entrenamiento y validación en `resultados/curvas.png`.
@@ -119,7 +122,7 @@ Cada persona pega su bloque **junto con la sección 1 (contrato)**.
 ### 👤 Persona 3 · Evaluación y demo
 
 > Escribe `03_evaluar_y_demo.ipynb` en español para Colab T4 que:
-> 1. Construya un buscador BM25 (`rank_bm25`) sobre **todos** los fragmentos de `fragmentos.jsonl` (minúsculas, sin tildes, sin stopwords en español).
+> 1. Construya un buscador BM25 (`rank_bm25`) sobre **todos** los fragmentos de `fragmentos.jsonl` (minúsculas, sin tildes, sin stopwords en inglés).
 > 2. Para cada pregunta de `prueba_manual.jsonl` genere respuestas de: **A** (`armar_prompt(tok, pregunta, None)`), **B** (modelo sin entrenar + top-2 BM25) y **D** (mismo modelo + adaptador `modelos/brazo_D/` + top-2 BM25). Generación greedy, `max_new_tokens=120`, en lotes con padding a la izquierda. Guarde `predicciones_<brazo>.jsonl`.
 > 3. Calcule por brazo: **F1 de tokens** contra la referencia (estilo SQuAD, normalizando minúsculas, tildes, puntuación y quitando las citas [n]) en las preguntas que el libro sí responde; **abstención**: precisión y cobertura de `NO_SABE` (acierto = decir NO_SABE cuando `responde_el_libro` es false); **tasa de alucinación** = responde algo distinto de NO_SABE cuando el libro no lo responde; **Recall@2 del buscador** (¿el capítulo correcto aparece en los 2 pasajes?); segundos por respuesta.
 > 4. Guarde `metricas.json` y una tabla/gráfica `tabla.png` comparando A, B y D (y C si existe).
